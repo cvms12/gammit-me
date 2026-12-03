@@ -1872,7 +1872,7 @@
                 this.stats = this.loadStats();
                 this.ratings = this.loadRatings();
 
-                const resumedActiveGame = this.loadSavedSession();
+                const restoredRound = this.loadSavedSession();
                 this.initAudio();
                 this.bindUIEvents();
                 this.applyLanguage(this.lang);
@@ -1880,11 +1880,11 @@
                 this.updateActiveGameRatingUI();
                 this.syncGlobalDictionaries();
 
-                if (resumedActiveGame) {
+                if (restoredRound) {
                     if (this.activeArcadeGame && ARCADE_META[this.activeArcadeGame]) {
                         this.launchArcadeGame(this.activeArcadeGame, true);
                     } else {
-                        this.startNewRound();
+                        this.restoreActiveMultiBoardRound();
                     }
                 } else {
                     if (this.activeArcadeGame && ARCADE_META[this.activeArcadeGame]) {
@@ -1894,6 +1894,8 @@
                     }
                     this.showHomeHub();
                 }
+
+                window.focus();
             }
 
             showHomeHub() {
@@ -1946,7 +1948,7 @@
             }
 
             // ---------------------------------------------------------------------
-            // PERSISTENCE ACROSS PAGE REFRESH
+            // PERSISTENCE ACROSS PAGE REFRESH (WITH 5-MINUTE ACTIVE BOARD RESTORE)
             // ---------------------------------------------------------------------
             saveSessionState() {
                 try {
@@ -1958,6 +1960,15 @@
                         activeArcadeGame: this.activeArcadeGame,
                         arcadeLevelsMap: this.arcadeLevelsMap,
                         inHubView: this.inHubView,
+                        targets: this.targets,
+                        guesses: this.guesses,
+                        currentInput: this.currentInput,
+                        cursorPos: this.cursorPos,
+                        solvedBoards: this.solvedBoards,
+                        solvedTurn: this.solvedTurn,
+                        gameOver: this.gameOver,
+                        blitzRemaining: this.blitzRemaining,
+                        blitzScore: this.blitzScore,
                         expiresAt: Date.now() + (5 * 60 * 1000),
                         theme: document.body.dataset.theme || "sky",
                         layout: document.body.dataset.layout || "balanced"
@@ -1983,6 +1994,17 @@
                             this.activeArcadeGame = saved.activeArcadeGame;
                             this.arcadeLevelIdx = this.arcadeLevelsMap[this.activeArcadeGame] || 0;
                         }
+                        if (Array.isArray(saved.targets) && saved.targets.length > 0) {
+                            this.targets = saved.targets;
+                            this.guesses = Array.isArray(saved.guesses) ? saved.guesses : [];
+                            this.currentInput = Array.isArray(saved.currentInput) ? saved.currentInput : new Array(this.getSequenceLength()).fill("");
+                            this.cursorPos = typeof saved.cursorPos === "number" ? saved.cursorPos : 0;
+                            this.solvedBoards = Array.isArray(saved.solvedBoards) ? saved.solvedBoards : new Array(this.targets.length).fill(false);
+                            this.solvedTurn = Array.isArray(saved.solvedTurn) ? saved.solvedTurn : new Array(this.targets.length).fill(null);
+                            this.gameOver = Boolean(saved.gameOver);
+                            this.blitzRemaining = typeof saved.blitzRemaining === "number" ? saved.blitzRemaining : 90;
+                            this.blitzScore = typeof saved.blitzScore === "number" ? saved.blitzScore : 0;
+                        }
                         this.inHubView = Boolean(saved.inHubView);
                         return !this.inHubView;
                     }
@@ -1990,6 +2012,49 @@
                 } catch (e) {
                     return false;
                 }
+            }
+
+            restoreActiveMultiBoardRound() {
+                this.activeArcadeGame = null;
+                this.exitHomeHub();
+
+                document.getElementById("arcade-stage")?.classList.add("hidden");
+                document.getElementById("boards-container")?.classList.remove("hidden");
+                document.getElementById("keyboard-footer")?.classList.remove("hidden");
+
+                const cfg = MODE_CONFIGS[this.mode];
+                if (!this.targets || this.targets.length !== cfg.boards) {
+                    this.startNewRound();
+                    return;
+                }
+
+                const blitzBar = document.getElementById("blitz-bar");
+                if (this.blitzTimer) clearInterval(this.blitzTimer);
+                if (cfg.blitz && !this.gameOver) {
+                    blitzBar?.classList.remove("hidden");
+                    document.getElementById("blitz-timer").textContent = `${this.blitzRemaining}s`;
+                    document.getElementById("blitz-score").textContent = String(this.blitzScore);
+                    this.blitzTimer = setInterval(() => {
+                        this.blitzRemaining--;
+                        document.getElementById("blitz-timer").textContent = `${this.blitzRemaining}s`;
+                        this.saveSessionState();
+                        if (this.blitzRemaining <= 0) {
+                            clearInterval(this.blitzTimer);
+                            this.finishMultiBoardRound(this.blitzScore > 0);
+                        }
+                    }, 1000);
+                } else {
+                    blitzBar?.classList.add("hidden");
+                }
+
+                const badgeSuffix = cfg.type === "word" ? `${this.wordLength}L` : cfg.type === "digits" ? `${this.digitLength}D` : "EQ";
+                document.getElementById("active-mode-badge").textContent = `${cfg.name} • ${badgeSuffix}`;
+
+                this.updateActiveGameRatingUI();
+                this.renderBoards();
+                this.buildKeyboard();
+                this.saveSessionState();
+                window.focus();
             }
 
             async submitGuess() {
@@ -2059,6 +2124,7 @@
                 this.cursorPos = 0;
                 this.renderBoards();
                 this.updateKeyboardColors();
+                this.saveSessionState();
 
                 if (this.solvedBoards.every(Boolean)) {
                     this.finishMultiBoardRound(true);
@@ -2069,6 +2135,7 @@
 
             finishMultiBoardRound(won) {
                 this.gameOver = true;
+                this.saveSessionState();
                 if (this.blitzTimer) clearInterval(this.blitzTimer);
                 this.stats.played++;
                 if (won) {
@@ -2397,11 +2464,13 @@
                 if (key === "ARROWLEFT") {
                     this.cursorPos = Math.max(0, this.cursorPos - 1);
                     this.renderBoards();
+                    this.saveSessionState();
                     return;
                 }
                 if (key === "ARROWRIGHT") {
                     this.cursorPos = Math.min(seqLen - 1, this.cursorPos + 1);
                     this.renderBoards();
+                    this.saveSessionState();
                     return;
                 }
                 if (key === "BACKSPACE") {
@@ -2413,6 +2482,7 @@
                     }
                     this.playTone("A3", "32n");
                     this.renderBoards();
+                    this.saveSessionState();
                     return;
                 }
                 if (key === "ENTER") {
@@ -2433,6 +2503,7 @@
                     this.cursorPos++;
                 }
                 this.renderBoards();
+                this.saveSessionState();
             }
 
             // ---------------------------------------------------------------------
@@ -2638,7 +2709,8 @@
                         return;
                     }
                     if (e.ctrlKey || e.metaKey || e.altKey) return;
-                    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
+                    const tag = e.target ? e.target.tagName : "";
+                    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
 
                     const anyModalOpen = Array.from(document.querySelectorAll("[id^='modal-']")).some(m => !m.classList.contains("hidden"));
                     if (anyModalOpen || this.activeArcadeGame) return;
@@ -2646,7 +2718,7 @@
                     if (this.inHubView) {
                         const kCheck = e.key.toUpperCase();
                         if (/^[A-Z0-9+\-*/=]$/.test(kCheck)) {
-                            this.startNewRound();
+                            this.restoreActiveMultiBoardRound();
                         } else {
                             return;
                         }
@@ -2722,7 +2794,7 @@
                 });
                 document.getElementById("btn-resume-board")?.addEventListener("click", () => {
                     if (this.activeArcadeGame) this.launchArcadeGame(this.activeArcadeGame, true);
-                    else this.startNewRound();
+                    else this.restoreActiveMultiBoardRound();
                 });
                 document.getElementById("btn-hub-all-games")?.addEventListener("click", () => {
                     this.injectCollectionCardRatings();
@@ -3011,6 +3083,7 @@
 
         window.addEventListener("load", () => {
             window.gammit = new GammitApp();
+            window.focus();
         });
     </script>
 </body>
