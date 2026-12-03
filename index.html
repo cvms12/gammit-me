@@ -219,6 +219,24 @@
             transform: translateZ(16px);
             transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
         }
+        @keyframes orbitFloat8D {
+            0%, 100% { transform: translateY(0px) rotateX(0deg) rotateY(0deg); }
+            50% { transform: translateY(-8px) rotateX(2deg) rotateY(-2deg); }
+        }
+        body.magic-warp-8d .card-8d {
+            animation: orbitFloat8D 4.5s ease-in-out infinite;
+        }
+        .magic-sparkle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 65;
+            border-radius: 9999px;
+            animation: sparkleFade 0.85s ease-out forwards;
+        }
+        @keyframes sparkleFade {
+            0% { transform: scale(1) translateY(0); opacity: 1; }
+            100% { transform: scale(0.1) translateY(-28px); opacity: 0; }
+        }
 
         /* Mechanical Keyboard Keys */
         .key-3d {
@@ -485,6 +503,10 @@
                         <p class="text-xs sm:text-sm opacity-85 mt-1 max-w-2xl">Explore all 3 distinct realms below—scroll highlighted 3D game cards or jump straight into your active puzzle board.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <button id="btn-8d-magic-fx" class="btn-3d px-4 py-3 rounded-2xl bg-gradient-to-r from-fuchsia-500 via-purple-500 to-indigo-600 text-white font-black text-xs sm:text-sm flex items-center gap-1.5">
+                            <span>🪄</span>
+                            <span id="magic-fx-label">8D Magic FX: ON</span>
+                        </button>
                         <button id="btn-resume-board" class="btn-3d px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-black text-xs sm:text-sm flex items-center gap-2">
                             <span>▶️</span>
                             <span>Play Active Puzzle</span>
@@ -1843,12 +1865,14 @@
                 this.autoAdvance = true;
                 this.showKeyHints = true;
                 this.lastLightTheme = "sky";
+                this.inHubView = true;
+                this.magicFxEnabled = true;
                 this.synth = null;
 
                 this.stats = this.loadStats();
                 this.ratings = this.loadRatings();
 
-                this.loadSavedSession();
+                const resumedActiveGame = this.loadSavedSession();
                 this.initAudio();
                 this.bindUIEvents();
                 this.applyLanguage(this.lang);
@@ -1856,16 +1880,27 @@
                 this.updateActiveGameRatingUI();
                 this.syncGlobalDictionaries();
 
-                if (this.activeArcadeGame && ARCADE_META[this.activeArcadeGame]) {
-                    this.launchArcadeGame(this.activeArcadeGame, true);
+                if (resumedActiveGame) {
+                    if (this.activeArcadeGame && ARCADE_META[this.activeArcadeGame]) {
+                        this.launchArcadeGame(this.activeArcadeGame, true);
+                    } else {
+                        this.startNewRound();
+                    }
                 } else {
-                    this.startNewRound();
+                    if (this.activeArcadeGame && ARCADE_META[this.activeArcadeGame]) {
+                        this.launchArcadeGame(this.activeArcadeGame, true);
+                    } else {
+                        this.startNewRound();
+                    }
+                    this.showHomeHub();
                 }
-                this.showHomeHub();
             }
 
             showHomeHub() {
+                this.inHubView = true;
+                this.saveSessionState();
                 document.body.classList.add("futuristic-8d");
+                if (this.magicFxEnabled) document.body.classList.add("magic-warp-8d");
                 document.getElementById("home-8d-hub")?.classList.remove("hidden");
                 document.getElementById("boards-container")?.classList.add("hidden");
                 document.getElementById("arcade-stage")?.classList.add("hidden");
@@ -1875,72 +1910,15 @@
             }
 
             exitHomeHub() {
-                document.body.classList.remove("futuristic-8d");
-                document.getElementById("home-8d-hub")?.classList.add("hidden");
-            }
-
-            // ---------------------------------------------------------------------
-            // AUDIO ENGINE (TONE.JS)
-            // ---------------------------------------------------------------------
-            initAudio() {
-                try {
-                    if (window.Tone) {
-                        this.synth = new Tone.PolySynth(Tone.Synth, {
-                            oscillator: { type: "triangle" },
-                            envelope: { attack: 0.01, decay: 0.12, sustain: 0.05, release: 0.2 }
-                        }).toDestination();
-                        this.synth.volume.value = -10;
-                    }
-                } catch (e) {}
-            }
-
-            playTone(note, duration = "16n") {
-                if (!this.soundEnabled || !this.synth) return;
-                try {
-                    if (Tone.context && Tone.context.state !== "running") {
-                        Tone.start();
-                    }
-                    this.synth.triggerAttackRelease(note, duration);
-                } catch (e) {}
-            }
-
-            playWinFanfare() {
-                if (!this.soundEnabled || !this.synth) return;
-                try {
-                    if (Tone.context && Tone.context.state !== "running") Tone.start();
-                    const now = Tone.now();
-                    this.synth.triggerAttackRelease("C5", "16n", now);
-                    this.synth.triggerAttackRelease("E5", "16n", now + 0.09);
-                    this.synth.triggerAttackRelease("G5", "16n", now + 0.18);
-                    this.synth.triggerAttackRelease("C6", "8n", now + 0.28);
-                } catch (e) {}
-            }
-
-            // ---------------------------------------------------------------------
-            // GLOBAL DICTIONARY SYNC
-            // ---------------------------------------------------------------------
-            async syncGlobalDictionaries() {
-                const statusEl = document.getElementById("dict-status");
-                try {
-                    const res = await fetch("https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt");
-                    if (!res.ok) throw new Error("Network response not ok");
-                    const text = await res.text();
-                    const lines = text.split(/\r?\n/);
-                    let totalAdded = 0;
-                    for (let i = 0; i < lines.length; i++) {
-                        const w = lines[i].trim().toUpperCase();
-                        if ((w.length === 4 || w.length === 5 || w.length === 6) && /^[A-Z]+$/.test(w)) {
-                            this.dictionarySets[w.length].add(w);
-                            totalAdded++;
-                        }
-                    }
-                    if (statusEl) {
-                        statusEl.textContent = `Global Dictionary Connected (${totalAdded.toLocaleString()} words)`;
-                    }
-                } catch (e) {
-                    if (statusEl) {
-                        statusEl.textContent = "Global Dictionary Active (API + Lexicon)";
-                    }
+                this.inHubView = false;
+                document.body.classList.remove("futuristic-8d", "magic-warp-8d");
+                const hub = document.getElementById("home-8d-hub");
+                if (hub) {
+                    hub.classList.add("hidden");
+                    hub.style.transform = "";
+                }
+                if (document.activeElement && document.activeElement.blur) {
+                    document.activeElement.blur();
                 }
             }
 
@@ -1979,6 +1957,8 @@
                         lang: this.lang,
                         activeArcadeGame: this.activeArcadeGame,
                         arcadeLevelsMap: this.arcadeLevelsMap,
+                        inHubView: this.inHubView,
+                        expiresAt: Date.now() + (5 * 60 * 1000),
                         theme: document.body.dataset.theme || "sky",
                         layout: document.body.dataset.layout || "balanced"
                     }));
@@ -1988,488 +1968,25 @@
             loadSavedSession() {
                 try {
                     const saved = JSON.parse(localStorage.getItem("gammit_session_v1") || "null");
-                    if (!saved) return;
-                    if (saved.mode && MODE_CONFIGS[saved.mode]) this.mode = saved.mode;
-                    if ([4, 5, 6].includes(saved.wordLength)) this.wordLength = saved.wordLength;
-                    if ([5, 6, 7, 8, 9, 10].includes(saved.digitLength)) this.digitLength = saved.digitLength;
-                    if (saved.lang && UI_TRANSLATIONS[saved.lang]) this.lang = saved.lang;
-                    if (saved.arcadeLevelsMap) this.arcadeLevelsMap = saved.arcadeLevelsMap;
-                    if (saved.activeArcadeGame) {
-                        this.activeArcadeGame = saved.activeArcadeGame;
-                        this.arcadeLevelIdx = this.arcadeLevelsMap[this.activeArcadeGame] || 0;
-                    }
+                    if (!saved) return false;
                     if (saved.theme) document.body.dataset.theme = saved.theme;
                     if (saved.layout) document.body.dataset.layout = saved.layout;
-                } catch (e) {}
-            }
+                    if (saved.lang && UI_TRANSLATIONS[saved.lang]) this.lang = saved.lang;
+                    if (saved.arcadeLevelsMap) this.arcadeLevelsMap = saved.arcadeLevelsMap;
 
-            applyLanguage(langCode) {
-                const dict = UI_TRANSLATIONS[langCode] || UI_TRANSLATIONS.en;
-                this.lang = langCode;
-                document.documentElement.lang = langCode;
-                const sel = document.getElementById("lang-selector");
-                if (sel) sel.value = langCode;
-
-                document.querySelectorAll("[data-i18n]").forEach(el => {
-                    const key = el.dataset.i18n;
-                    if (dict[key]) el.textContent = dict[key];
-                });
-
-                document.querySelectorAll(".select-mode-btn, .select-arcade-btn").forEach(btn => {
-                    btn.textContent = dict.playBtn;
-                });
-            }
-
-            // ---------------------------------------------------------------------
-            // RATINGS & STATS STORAGE
-            // ---------------------------------------------------------------------
-            loadStats() {
-                try {
-                    return JSON.parse(localStorage.getItem("gammit_stats_v1")) || { played: 0, wins: 0, streak: 0, maxStreak: 0 };
-                } catch (e) {
-                    return { played: 0, wins: 0, streak: 0, maxStreak: 0 };
-                }
-            }
-
-            saveStats() {
-                try {
-                    localStorage.setItem("gammit_stats_v1", JSON.stringify(this.stats));
-                } catch (e) {}
-            }
-
-            loadRatings() {
-                try {
-                    const saved = JSON.parse(localStorage.getItem("gammit_ratings_v1") || "null");
-                    return saved ? { ...BASELINE_RATINGS, ...saved } : JSON.parse(JSON.stringify(BASELINE_RATINGS));
-                } catch (e) {
-                    return JSON.parse(JSON.stringify(BASELINE_RATINGS));
-                }
-            }
-
-            saveRatings() {
-                try {
-                    localStorage.setItem("gammit_ratings_v1", JSON.stringify(this.ratings));
-                } catch (e) {}
-            }
-
-            getRatingSummary(key) {
-                const entry = this.ratings[key] || { sum: 4.8 * 1000, count: 1000 };
-                const avg = Math.max(4.5, entry.sum / entry.count);
-                return { avg: avg.toFixed(1), count: entry.count };
-            }
-
-            submitGameRating(key, stars) {
-                if (!this.ratings[key]) {
-                    this.ratings[key] = { sum: 4.8 * 1000, count: 1000 };
-                }
-                this.ratings[key].sum += stars;
-                this.ratings[key].count += 1;
-                this.saveRatings();
-                this.updateActiveGameRatingUI();
-                this.injectCollectionCardRatings();
-                this.playWinFanfare();
-                this.showToast(`Thank you! Rated ${stars}★`);
-            }
-
-            updateActiveGameRatingUI() {
-                const key = this.activeArcadeGame || this.mode;
-                const { avg, count } = this.getRatingSummary(key);
-                const topText = document.getElementById("active-rating-text");
-                if (topText) topText.textContent = `${avg} (${count.toLocaleString()})`;
-                const arcadeBadge = document.getElementById("arcade-rating-badge");
-                if (arcadeBadge) arcadeBadge.textContent = `⭐ ${avg} (${count.toLocaleString()})`;
-                const modalInfo = document.getElementById("modal-rating-info");
-                if (modalInfo) modalInfo.textContent = `Current Rating: ${avg} ★ (${count.toLocaleString()} votes)`;
-            }
-
-            injectCollectionCardRatings() {
-                document.querySelectorAll(".game-card").forEach(card => {
-                    const key = card.dataset.mode || card.dataset.arcade || card.dataset.ext;
-                    if (!key) return;
-                    const { avg, count } = this.getRatingSummary(key);
-                    let badge = card.querySelector(".card-rating-pill");
-                    if (!badge) {
-                        badge = document.createElement("div");
-                        badge.className = "card-rating-pill mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/25 text-amber-900 font-extrabold text-[11px]";
-                        const titleEl = card.querySelector("h3");
-                        if (titleEl) titleEl.insertAdjacentElement("afterend", badge);
-                    }
-                    badge.textContent = `⭐ ${avg} (${count.toLocaleString()})`;
-                });
-            }
-
-            // ---------------------------------------------------------------------
-            // SEQUENCE GENERATORS (WORDS, DIGITS, EQUATIONS)
-            // ---------------------------------------------------------------------
-            getSequenceLength() {
-                const cfg = MODE_CONFIGS[this.mode];
-                if (cfg.type === "digits") return this.digitLength;
-                if (cfg.type === "equation") return this.equationLength;
-                return this.wordLength;
-            }
-
-            generateRandomDigits(len) {
-                let s = "";
-                for (let i = 0; i < len; i++) {
-                    s += Math.floor(Math.random() * 10).toString();
-                }
-                return s;
-            }
-
-            generateRandomEquation() {
-                const ops = ["+", "-", "*"];
-                while (true) {
-                    const op = ops[Math.floor(Math.random() * ops.length)];
-                    let a, b, res;
-                    if (op === "+") {
-                        a = Math.floor(Math.random() * 89) + 10;
-                        b = Math.floor(Math.random() * 89) + 10;
-                        res = a + b;
-                    } else if (op === "-") {
-                        a = Math.floor(Math.random() * 80) + 20;
-                        b = Math.floor(Math.random() * (a - 1)) + 1;
-                        res = a - b;
-                    } else {
-                        a = Math.floor(Math.random() * 12) + 2;
-                        b = Math.floor(Math.random() * 12) + 2;
-                        res = a * b;
-                    }
-                    const eq = `${a}${op}${b}=${res}`;
-                    if (eq.length === 8) return eq;
-                }
-            }
-
-            pickTargets(count) {
-                const cfg = MODE_CONFIGS[this.mode];
-                const chosen = new Set();
-                while (chosen.size < count) {
-                    if (cfg.type === "digits") {
-                        chosen.add(this.generateRandomDigits(this.digitLength));
-                    } else if (cfg.type === "equation") {
-                        chosen.add(this.generateRandomEquation());
-                    } else {
-                        const pool = this.wordPool[this.wordLength] || STARTER_WORDS[5];
-                        chosen.add(pool[Math.floor(Math.random() * pool.length)]);
-                    }
-                }
-                return Array.from(chosen);
-            }
-
-            // ---------------------------------------------------------------------
-            // MULTI-BOARD ROUND LIFECYCLE
-            // ---------------------------------------------------------------------
-            startNewRound() {
-                this.activeArcadeGame = null;
-                this.saveSessionState();
-
-                this.exitHomeHub();
-                document.getElementById("arcade-stage")?.classList.add("hidden");
-                document.getElementById("boards-container")?.classList.remove("hidden");
-                document.getElementById("keyboard-footer")?.classList.remove("hidden");
-
-                const cfg = MODE_CONFIGS[this.mode];
-                const seqLen = this.getSequenceLength();
-
-                this.targets = this.pickTargets(cfg.boards);
-                this.guesses = [];
-                this.currentInput = new Array(seqLen).fill("");
-                this.cursorPos = 0;
-                this.solvedBoards = new Array(cfg.boards).fill(false);
-                this.solvedTurn = new Array(cfg.boards).fill(null);
-                this.gameOver = false;
-
-                const badge = document.getElementById("active-mode-badge");
-                if (badge) {
-                    const suffix = cfg.type === "word" ? ` • ${this.wordLength}L` : (cfg.type === "digits" ? ` • ${this.digitLength}D` : "");
-                    badge.textContent = `${cfg.name}${suffix}`;
-                }
-
-                this.updateActiveGameRatingUI();
-                this.setupBlitzTimer(cfg.blitz);
-                this.renderBoards();
-                this.buildKeyboard();
-            }
-
-            setupBlitzTimer(isBlitz) {
-                if (this.blitzTimer) {
-                    clearInterval(this.blitzTimer);
-                    this.blitzTimer = null;
-                }
-                const bar = document.getElementById("blitz-bar");
-                if (!isBlitz) {
-                    bar?.classList.add("hidden");
-                    return;
-                }
-                bar?.classList.remove("hidden");
-                this.blitzRemaining = 90;
-                this.blitzScore = 0;
-                document.getElementById("blitz-timer").textContent = "90s";
-                document.getElementById("blitz-score").textContent = "0";
-                this.blitzTimer = setInterval(() => {
-                    if (this.gameOver) return;
-                    this.blitzRemaining--;
-                    document.getElementById("blitz-timer").textContent = `${this.blitzRemaining}s`;
-                    if (this.blitzRemaining <= 0) {
-                        clearInterval(this.blitzTimer);
-                        this.finishMultiBoardRound(false);
-                    }
-                }, 1000);
-            }
-
-            // ---------------------------------------------------------------------
-            // EVALUATION & BOARD RENDERING
-            // ---------------------------------------------------------------------
-            evaluateGuess(guess, target) {
-                const len = target.length;
-                const result = new Array(len).fill("absent");
-                const targetChars = target.split("");
-                const used = new Array(len).fill(false);
-
-                for (let i = 0; i < len; i++) {
-                    if (guess[i] === targetChars[i]) {
-                        result[i] = "correct";
-                        used[i] = true;
-                    }
-                }
-                for (let i = 0; i < len; i++) {
-                    if (result[i] === "correct") continue;
-                    for (let j = 0; j < len; j++) {
-                        if (!used[j] && guess[i] === targetChars[j]) {
-                            result[i] = "present";
-                            used[j] = true;
-                            break;
+                    const isWithinFiveMins = saved.expiresAt && Date.now() < saved.expiresAt;
+                    if (isWithinFiveMins) {
+                        if (saved.mode && MODE_CONFIGS[saved.mode]) this.mode = saved.mode;
+                        if ([4, 5, 6].includes(saved.wordLength)) this.wordLength = saved.wordLength;
+                        if ([5, 6, 7, 8, 9, 10].includes(saved.digitLength)) this.digitLength = saved.digitLength;
+                        if (saved.activeArcadeGame) {
+                            this.activeArcadeGame = saved.activeArcadeGame;
+                            this.arcadeLevelIdx = this.arcadeLevelsMap[this.activeArcadeGame] || 0;
                         }
+                        this.inHubView = Boolean(saved.inHubView);
+                        return !this.inHubView;
                     }
-                }
-                return result;
-            }
-
-            renderBoards() {
-                const container = document.getElementById("boards-container");
-                if (!container) return;
-                const cfg = MODE_CONFIGS[this.mode];
-                const seqLen = this.getSequenceLength();
-                const boardCount = cfg.boards;
-                const layout = document.body.dataset.layout || "balanced";
-
-                let colsClass = "grid-cols-1 max-w-md mx-auto";
-                if (boardCount === 2) colsClass = "grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto";
-                else if (boardCount === 4) colsClass = seqLen >= 7 ? "grid-cols-1 sm:grid-cols-2 max-w-5xl mx-auto" : "grid-cols-2 lg:grid-cols-4 max-w-6xl mx-auto";
-                else if (boardCount === 8) colsClass = seqLen >= 7 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-7xl mx-auto" : "grid-cols-2 sm:grid-cols-4 max-w-7xl mx-auto";
-                else if (boardCount === 16) colsClass = seqLen >= 7 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-7xl mx-auto" : "grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 max-w-7xl mx-auto";
-
-                container.className = `w-full grid ${colsClass} gap-2.5 sm:gap-3.5 items-start`;
-                container.innerHTML = "";
-
-                let tileHeight = "h-11 sm:h-12 text-lg sm:text-xl";
-                if (boardCount >= 8 || layout === "compact") tileHeight = "h-8 sm:h-9 text-xs sm:text-sm";
-                else if (boardCount >= 4 || seqLen >= 8) tileHeight = "h-9 sm:h-10 text-sm sm:text-base";
-
-                const firstUnsolvedSeqIdx = cfg.sequence ? this.solvedBoards.findIndex(s => !s) : -1;
-
-                for (let b = 0; b < boardCount; b++) {
-                    const isSolved = this.solvedBoards[b];
-                    const isLockedSeq = cfg.sequence && !isSolved && b !== firstUnsolvedSeqIdx;
-                    const boardCard = document.createElement("div");
-                    boardCard.className = `board-card glass-panel rounded-2xl p-2 sm:p-2.5 transition-all ${isSolved ? "solved opacity-85" : ""} ${isLockedSeq ? "opacity-55" : ""}`;
-
-                    const grid = document.createElement("div");
-                    grid.className = "flex flex-col gap-1";
-
-                    for (let r = 0; r < cfg.maxGuesses; r++) {
-                        const rowEl = document.createElement("div");
-                        rowEl.className = "grid gap-1";
-                        rowEl.style.gridTemplateColumns = `repeat(${seqLen}, minmax(0, 1fr))`;
-
-                        const isCurrentRow = !this.gameOver && !isSolved && !isLockedSeq && r === this.guesses.length;
-                        const pastGuess = this.guesses[r];
-                        const evalArr = pastGuess && (!this.solvedTurn[b] || r <= this.solvedTurn[b])
-                            ? this.evaluateGuess(pastGuess, this.targets[b])
-                            : null;
-
-                        for (let c = 0; c < seqLen; c++) {
-                            const tile = document.createElement("div");
-                            let char = "";
-                            let stateClass = "tile-empty";
-
-                            if (evalArr) {
-                                char = pastGuess[c];
-                                stateClass = `tile-${evalArr[c]}`;
-                            } else if (isCurrentRow) {
-                                char = this.currentInput[c] || "";
-                                if (char) stateClass = "tile-filled";
-                                if (c === this.cursorPos) stateClass += " tile-cursor";
-                                tile.style.cursor = "pointer";
-                                tile.addEventListener("click", () => {
-                                    this.cursorPos = c;
-                                    this.playTone("C5", "32n");
-                                    this.renderBoards();
-                                });
-                            }
-
-                            tile.className = `tile-3d ${tileHeight} w-full rounded-lg flex items-center justify-center font-black select-none ${stateClass}`;
-                            tile.textContent = isLockedSeq && r === 0 && c === 0 ? "🔒" : char;
-                            rowEl.appendChild(tile);
-                        }
-                        grid.appendChild(rowEl);
-                    }
-                    boardCard.appendChild(grid);
-                    container.appendChild(boardCard);
-                }
-            }
-
-            // ---------------------------------------------------------------------
-            // KEYBOARD & CURSOR INPUT
-            // ---------------------------------------------------------------------
-            buildKeyboard() {
-                const kb = document.getElementById("virtual-keyboard");
-                if (!kb) return;
-                const cfg = MODE_CONFIGS[this.mode];
-                let rows;
-                if (cfg.type === "digits") {
-                    rows = [
-                        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
-                        ["ENTER", "⌫"]
-                    ];
-                } else if (cfg.type === "equation") {
-                    rows = [
-                        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
-                        ["+", "-", "*", "/", "=", "ENTER", "⌫"]
-                    ];
-                } else {
-                    rows = [
-                        ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
-                        ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
-                        ["ENTER", "Z", "X", "C", "V", "B", "N", "M", "⌫"]
-                    ];
-                }
-
-                kb.innerHTML = "";
-                rows.forEach(rowKeys => {
-                    const rowDiv = document.createElement("div");
-                    rowDiv.className = "flex justify-center gap-1 sm:gap-1.5 w-full";
-                    rowKeys.forEach(k => {
-                        const btn = document.createElement("button");
-                        const isWide = k === "ENTER" || k === "⌫";
-                        btn.dataset.key = k;
-                        btn.className = `key-3d h-11 sm:h-12 ${isWide ? "px-3 sm:px-4 text-xs sm:text-sm" : "flex-1 max-w-[44px] text-sm sm:text-base"} rounded-xl font-extrabold flex items-center justify-center select-none`;
-                        btn.textContent = k;
-                        btn.addEventListener("click", () => this.handleKeyInput(k));
-                        rowDiv.appendChild(btn);
-                    });
-                    kb.appendChild(rowDiv);
-                });
-                this.updateKeyboardColors();
-            }
-
-            updateKeyboardColors() {
-                const cfg = MODE_CONFIGS[this.mode];
-                const rank = { absent: 1, present: 2, correct: 3 };
-                document.querySelectorAll("#virtual-keyboard button[data-key]").forEach(btn => {
-                    const k = btn.dataset.key;
-                    if (k === "ENTER" || k === "⌫") return;
-                    if (!this.showKeyHints) {
-                        btn.style.background = "";
-                        btn.style.color = "";
-                        return;
-                    }
-                    const boardStates = new Array(cfg.boards).fill(null);
-
-                    for (let b = 0; b < cfg.boards; b++) {
-                        if (this.solvedBoards[b]) continue;
-                        for (let g = 0; g < this.guesses.length; g++) {
-                            const guess = this.guesses[g];
-                            const evalArr = this.evaluateGuess(guess, this.targets[b]);
-                            for (let c = 0; c < guess.length; c++) {
-                                if (guess[c] === k) {
-                                    const st = evalArr[c];
-                                    if (!boardStates[b] || rank[st] > rank[boardStates[b]]) {
-                                        boardStates[b] = st;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    const activeStates = boardStates.filter(Boolean);
-                    if (activeStates.length === 0) {
-                        btn.style.background = "";
-                        btn.style.color = "";
-                        return;
-                    }
-
-                    const colorMap = { correct: "#10b981", present: "#f59e0b", absent: "#64748b" };
-                    if (cfg.boards === 1) {
-                        btn.style.background = colorMap[activeStates[0]];
-                        btn.style.color = "#ffffff";
-                    } else {
-                        const stops = boardStates.map((st, idx) => {
-                            const col = st ? colorMap[st] : "rgba(255,255,255,0.65)";
-                            const p1 = (idx / cfg.boards) * 100;
-                            const p2 = ((idx + 1) / cfg.boards) * 100;
-                            return `${col} ${p1}%, ${col} ${p2}%`;
-                        });
-                        btn.style.background = `linear-gradient(90deg, ${stops.join(", ")})`;
-                        btn.style.color = "#ffffff";
-                    }
-                });
-            }
-
-            handleKeyInput(key) {
-                if (this.activeArcadeGame || this.gameOver || this.isValidating) return;
-                const seqLen = this.getSequenceLength();
-
-                if (key === "ARROWLEFT") {
-                    this.cursorPos = Math.max(0, this.cursorPos - 1);
-                    this.renderBoards();
-                    return;
-                }
-                if (key === "ARROWRIGHT") {
-                    this.cursorPos = Math.min(seqLen - 1, this.cursorPos + 1);
-                    this.renderBoards();
-                    return;
-                }
-                if (key === "BACKSPACE" || key === "⌫") {
-                    this.playTone("A3", "32n");
-                    if (this.currentInput[this.cursorPos]) {
-                        this.currentInput[this.cursorPos] = "";
-                    } else if (this.cursorPos > 0) {
-                        this.cursorPos--;
-                        this.currentInput[this.cursorPos] = "";
-                    }
-                    this.renderBoards();
-                    return;
-                }
-                if (key === "ENTER") {
-                    this.submitGuess();
-                    return;
-                }
-
-                const cfg = MODE_CONFIGS[this.mode];
-                const validChar = cfg.type === "word"
-                    ? /^[A-Z]$/.test(key)
-                    : (cfg.type === "digits" ? /^[0-9]$/.test(key) : /^[0-9+\-*/=]$/.test(key));
-
-                if (validChar) {
-                    this.playTone("E4", "32n");
-                    this.currentInput[this.cursorPos] = key;
-                    if (this.autoAdvance) {
-                        const nextEmpty = this.currentInput.findIndex((ch, idx) => idx > this.cursorPos && !ch);
-                        if (nextEmpty !== -1) this.cursorPos = nextEmpty;
-                        else if (this.cursorPos < seqLen - 1) this.cursorPos++;
-                    }
-                    this.renderBoards();
-                }
-            }
-
-            isValidEquation(str) {
-                const parts = str.split("=");
-                if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
-                if (!/^[0-9+\-*/]+$/.test(parts[0]) || !/^[0-9]+$/.test(parts[1])) return false;
-                try {
-                    const lhs = Function(`"use strict"; return (${parts[0]});`)();
-                    const rhs = Number(parts[1]);
-                    return Number.isFinite(lhs) && lhs === rhs;
+                    return false;
                 } catch (e) {
                     return false;
                 }
@@ -2593,15 +2110,341 @@
             }
 
             // ---------------------------------------------------------------------
+            // MULTI-BOARD ROUND LIFECYCLE
+            // ---------------------------------------------------------------------
+            startNewRound() {
+                this.activeArcadeGame = null;
+                this.exitHomeHub();
+                this.saveSessionState();
+
+                document.getElementById("arcade-stage")?.classList.add("hidden");
+                document.getElementById("boards-container")?.classList.remove("hidden");
+                document.getElementById("keyboard-footer")?.classList.remove("hidden");
+
+                const cfg = MODE_CONFIGS[this.mode];
+                const blitzBar = document.getElementById("blitz-bar");
+                if (this.blitzTimer) clearInterval(this.blitzTimer);
+
+                if (cfg.blitz) {
+                    blitzBar?.classList.remove("hidden");
+                    this.blitzRemaining = 90;
+                    this.blitzScore = 0;
+                    document.getElementById("blitz-timer").textContent = "90s";
+                    document.getElementById("blitz-score").textContent = "0";
+                    this.blitzTimer = setInterval(() => {
+                        this.blitzRemaining--;
+                        document.getElementById("blitz-timer").textContent = `${this.blitzRemaining}s`;
+                        if (this.blitzRemaining <= 0) {
+                            clearInterval(this.blitzTimer);
+                            this.finishMultiBoardRound(this.blitzScore > 0);
+                        }
+                    }, 1000);
+                } else {
+                    blitzBar?.classList.add("hidden");
+                }
+
+                const seqLen = this.getSequenceLength();
+                const badgeSuffix = cfg.type === "word" ? `${this.wordLength}L` : cfg.type === "digits" ? `${this.digitLength}D` : "EQ";
+                document.getElementById("active-mode-badge").textContent = `${cfg.name} • ${badgeSuffix}`;
+
+                this.targets = this.pickTargets(cfg.boards);
+                this.guesses = [];
+                this.currentInput = new Array(seqLen).fill("");
+                this.cursorPos = 0;
+                this.solvedBoards = new Array(cfg.boards).fill(false);
+                this.solvedTurn = new Array(cfg.boards).fill(null);
+                this.gameOver = false;
+
+                this.updateActiveGameRatingUI();
+                this.renderBoards();
+                this.buildKeyboard();
+            }
+
+            getSequenceLength() {
+                const cfg = MODE_CONFIGS[this.mode];
+                if (cfg.type === "digits") return this.digitLength;
+                if (cfg.type === "equation") return this.equationLength;
+                return this.wordLength;
+            }
+
+            pickTargets(count) {
+                const cfg = MODE_CONFIGS[this.mode];
+                const list = [];
+                if (cfg.type === "digits") {
+                    for (let i = 0; i < count; i++) {
+                        let code = "";
+                        for (let d = 0; d < this.digitLength; d++) code += Math.floor(Math.random() * 10);
+                        list.push(code);
+                    }
+                    return list;
+                }
+                if (cfg.type === "equation") {
+                    const ops = ["+", "-", "*"];
+                    while (list.length < count) {
+                        const op = ops[Math.floor(Math.random() * ops.length)];
+                        const a = Math.floor(Math.random() * 45) + 10;
+                        const b = op === "*" ? Math.floor(Math.random() * 8) + 2 : Math.floor(Math.random() * 45) + 10;
+                        const res = op === "+" ? a + b : op === "-" ? a - b : a * b;
+                        if (res >= 0) {
+                            const eq = `${a}${op}${b}=${res}`;
+                            if (eq.length === this.equationLength && !list.includes(eq)) list.push(eq);
+                        }
+                    }
+                    return list;
+                }
+                const pool = this.wordPool[this.wordLength] || STARTER_WORDS[5];
+                const used = new Set();
+                while (list.length < count) {
+                    const w = pool[Math.floor(Math.random() * pool.length)];
+                    if (!used.has(w)) {
+                        used.add(w);
+                        list.push(w);
+                    }
+                }
+                return list;
+            }
+
+            isValidEquation(eq) {
+                const parts = eq.split("=");
+                if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+                if (!/^[0-9+\-*/]+$/.test(parts[0]) || !/^[0-9]+$/.test(parts[1])) return false;
+                try {
+                    const lhs = Function(`"use strict"; return (${parts[0]});`)();
+                    const rhs = Number(parts[1]);
+                    return Number.isFinite(lhs) && Math.abs(lhs - rhs) < 1e-9;
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            evaluateGuess(guess, target) {
+                const len = target.length;
+                const result = new Array(len).fill("absent");
+                const counts = {};
+                for (let i = 0; i < len; i++) {
+                    if (guess[i] === target[i]) result[i] = "correct";
+                    else counts[target[i]] = (counts[target[i]] || 0) + 1;
+                }
+                for (let i = 0; i < len; i++) {
+                    if (result[i] !== "correct" && counts[guess[i]] > 0) {
+                        result[i] = "present";
+                        counts[guess[i]]--;
+                    }
+                }
+                return result;
+            }
+
+            renderBoards() {
+                const container = document.getElementById("boards-container");
+                if (!container) return;
+                const cfg = MODE_CONFIGS[this.mode];
+                const seqLen = this.getSequenceLength();
+                const layout = document.body.dataset.layout || "balanced";
+
+                let colsClass = "grid-cols-1 max-w-md mx-auto";
+                if (cfg.boards === 2) colsClass = seqLen >= 8 ? "grid-cols-1 lg:grid-cols-2 max-w-5xl mx-auto" : "grid-cols-1 sm:grid-cols-2 max-w-3xl mx-auto";
+                else if (cfg.boards === 4) colsClass = seqLen >= 8 ? "grid-cols-1 md:grid-cols-2 max-w-5xl mx-auto" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-6xl mx-auto";
+                else if (cfg.boards === 8) colsClass = seqLen >= 8 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-7xl mx-auto" : "grid-cols-2 sm:grid-cols-4 max-w-6xl mx-auto";
+                else if (cfg.boards >= 16) colsClass = seqLen >= 8 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 max-w-7xl mx-auto" : "grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 max-w-7xl mx-auto";
+
+                container.className = `w-full grid gap-3 ${colsClass}`;
+                container.innerHTML = "";
+
+                const isCompact = layout === "compact" || cfg.boards >= 8 || seqLen >= 8;
+                const tileSizeClass = isCompact
+                    ? (seqLen >= 9 ? "h-7 text-xs" : "h-8 text-xs sm:text-sm")
+                    : "h-11 sm:h-12 text-lg sm:text-xl";
+
+                for (let b = 0; b < cfg.boards; b++) {
+                    const boardDiv = document.createElement("div");
+                    boardDiv.className = `board-card glass-panel rounded-2xl p-2 sm:p-2.5 flex flex-col gap-1 ${this.solvedBoards[b] ? "solved ring-2 ring-emerald-400" : ""}`;
+
+                    const isLockedSeq = cfg.sequence && !this.solvedBoards[b] && b !== this.solvedBoards.findIndex(s => !s);
+
+                    for (let r = 0; r < cfg.maxGuesses; r++) {
+                        const rowDiv = document.createElement("div");
+                        rowDiv.style.display = "grid";
+                        rowDiv.style.gridTemplateColumns = `repeat(${seqLen}, minmax(0, 1fr))`;
+                        rowDiv.style.gap = seqLen >= 8 ? "3px" : "5px";
+
+                        const isPast = r < this.guesses.length && (!this.solvedBoards[b] || r <= this.solvedTurn[b]);
+                        const isActiveRow = r === this.guesses.length && !this.gameOver && !this.solvedBoards[b] && !isLockedSeq;
+                        const evalColors = isPast ? this.evaluateGuess(this.guesses[r], this.targets[b]) : null;
+
+                        for (let c = 0; c < seqLen; c++) {
+                            const tile = document.createElement("div");
+                            let ch = "";
+                            let stateClass = "tile-empty";
+
+                            if (isPast) {
+                                ch = this.guesses[r][c] || "";
+                                stateClass = `tile-${evalColors[c]}`;
+                            } else if (isActiveRow) {
+                                ch = this.currentInput[c] || "";
+                                stateClass = ch ? "tile-filled" : "tile-empty";
+                                if (c === this.cursorPos) stateClass += " tile-cursor";
+                                tile.style.cursor = "pointer";
+                                tile.addEventListener("click", () => {
+                                    this.cursorPos = c;
+                                    this.playTone("C5", "32n");
+                                    this.renderBoards();
+                                });
+                            }
+
+                            tile.className = `tile-3d ${tileSizeClass} w-full min-w-0 rounded-lg font-black flex items-center justify-center uppercase ${stateClass}`;
+                            tile.textContent = isLockedSeq ? "?" : ch;
+                            rowDiv.appendChild(tile);
+                        }
+                        boardDiv.appendChild(rowDiv);
+                    }
+                    container.appendChild(boardDiv);
+                }
+            }
+
+            buildKeyboard() {
+                const kb = document.getElementById("virtual-keyboard");
+                if (!kb) return;
+                const cfg = MODE_CONFIGS[this.mode];
+                let rows = [
+                    ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+                    ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
+                    ["ENTER", "Z", "X", "C", "V", "B", "N", "M", "⌫"]
+                ];
+                if (cfg.type === "digits") {
+                    rows = [
+                        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                        ["ENTER", "⌫"]
+                    ];
+                } else if (cfg.type === "equation") {
+                    rows = [
+                        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                        ["ENTER", "+", "-", "*", "/", "=", "⌫"]
+                    ];
+                }
+
+                kb.innerHTML = "";
+                rows.forEach(row => {
+                    const rowDiv = document.createElement("div");
+                    rowDiv.className = "flex justify-center gap-1 sm:gap-1.5 w-full";
+                    row.forEach(key => {
+                        const btn = document.createElement("button");
+                        const isWide = key === "ENTER" || key === "⌫";
+                        btn.dataset.key = key;
+                        btn.className = `key-3d ${isWide ? "px-3 sm:px-4 text-xs" : "flex-1 max-w-[44px] text-sm sm:text-base"} h-11 sm:h-12 rounded-xl font-black flex items-center justify-center`;
+                        btn.textContent = key;
+                        btn.addEventListener("click", () => this.handleKeyInput(key === "⌫" ? "BACKSPACE" : key));
+                        rowDiv.appendChild(btn);
+                    });
+                    kb.appendChild(rowDiv);
+                });
+                this.updateKeyboardColors();
+            }
+
+            updateKeyboardColors() {
+                const kb = document.getElementById("virtual-keyboard");
+                if (!kb) return;
+                const cfg = MODE_CONFIGS[this.mode];
+                const isHC = document.body.classList.contains("high-contrast");
+                const colors = {
+                    correct: isHC ? "#f97316" : "#10b981",
+                    present: isHC ? "#0ea5e9" : "#f59e0b",
+                    absent: "#64748b",
+                    none: "rgba(255,255,255,0.88)"
+                };
+
+                kb.querySelectorAll("button[data-key]").forEach(btn => {
+                    const k = btn.dataset.key;
+                    if (k === "ENTER" || k === "⌫" || !this.showKeyHints) {
+                        btn.style.background = "";
+                        btn.style.color = "";
+                        return;
+                    }
+                    const boardStatuses = [];
+                    for (let b = 0; b < cfg.boards; b++) {
+                        let best = "none";
+                        const maxTurn = this.solvedBoards[b] ? this.solvedTurn[b] : this.guesses.length - 1;
+                        for (let r = 0; r <= maxTurn; r++) {
+                            const g = this.guesses[r];
+                            if (!g) continue;
+                            const ev = this.evaluateGuess(g, this.targets[b]);
+                            for (let c = 0; c < g.length; c++) {
+                                if (g[c] === k) {
+                                    if (ev[c] === "correct") best = "correct";
+                                    else if (ev[c] === "present" && best !== "correct") best = "present";
+                                    else if (ev[c] === "absent" && best === "none") best = "absent";
+                                }
+                            }
+                        }
+                        boardStatuses.push(best);
+                    }
+                    if (boardStatuses.every(s => s === "none")) {
+                        btn.style.background = "";
+                        btn.style.color = "";
+                    } else {
+                        const slice = 100 / boardStatuses.length;
+                        const stops = boardStatuses.map((st, idx) => `${colors[st]} ${(idx * slice).toFixed(1)}% ${((idx + 1) * slice).toFixed(1)}%`).join(", ");
+                        btn.style.background = `linear-gradient(90deg, ${stops})`;
+                        btn.style.color = "#ffffff";
+                    }
+                });
+            }
+
+            handleKeyInput(key) {
+                if (this.gameOver || this.isValidating) return;
+                const cfg = MODE_CONFIGS[this.mode];
+                const seqLen = this.getSequenceLength();
+
+                if (key === "ARROWLEFT") {
+                    this.cursorPos = Math.max(0, this.cursorPos - 1);
+                    this.renderBoards();
+                    return;
+                }
+                if (key === "ARROWRIGHT") {
+                    this.cursorPos = Math.min(seqLen - 1, this.cursorPos + 1);
+                    this.renderBoards();
+                    return;
+                }
+                if (key === "BACKSPACE") {
+                    if (this.currentInput[this.cursorPos]) {
+                        this.currentInput[this.cursorPos] = "";
+                    } else if (this.cursorPos > 0) {
+                        this.cursorPos--;
+                        this.currentInput[this.cursorPos] = "";
+                    }
+                    this.playTone("A3", "32n");
+                    this.renderBoards();
+                    return;
+                }
+                if (key === "ENTER") {
+                    this.submitGuess();
+                    return;
+                }
+
+                const validChar = cfg.type === "word"
+                    ? /^[A-Z]$/.test(key)
+                    : cfg.type === "digits"
+                        ? /^[0-9]$/.test(key)
+                        : /^[0-9+\-*/=]$/.test(key);
+                if (!validChar) return;
+
+                this.currentInput[this.cursorPos] = key;
+                this.playTone("E4", "32n");
+                if (this.autoAdvance && this.cursorPos < seqLen - 1) {
+                    this.cursorPos++;
+                }
+                this.renderBoards();
+            }
+
+            // ---------------------------------------------------------------------
             // WORD ARCADE MINI-GAMES (11 MODES WITH LEVEL COMPLETION GATING)
             // ---------------------------------------------------------------------
             launchArcadeGame(gameKey, fromRestore = false) {
                 this.activeArcadeGame = gameKey;
                 this.arcadeLevelIdx = this.arcadeLevelsMap[gameKey] || 0;
                 this.arcadeLevelCompleted = false;
-                if (!fromRestore) this.saveSessionState();
-
                 this.exitHomeHub();
+                this.saveSessionState();
+
                 document.getElementById("boards-container")?.classList.add("hidden");
                 document.getElementById("keyboard-footer")?.classList.add("hidden");
                 document.getElementById("blitz-bar")?.classList.add("hidden");
@@ -2624,226 +2467,148 @@
                 this.renderArcadeLevel(gameKey, this.arcadeLevelIdx);
             }
 
-            markArcadeLevelComplete(msg = "Level Complete!") {
-                if (this.arcadeLevelCompleted) return;
-                this.arcadeLevelCompleted = true;
-                this.playWinFanfare();
-                this.showToast(`🎉 ${msg}`);
-
-                const nextBtn = document.getElementById("btn-arcade-next");
-                if (nextBtn) {
-                    nextBtn.disabled = false;
-                    nextBtn.textContent = "Next Level →";
-                    nextBtn.className = "btn-3d px-3.5 py-1.5 rounded-xl bg-emerald-500 text-white font-extrabold text-xs cursor-pointer";
-                }
+            // ---------------------------------------------------------------------
+            // AUDIO, TOASTS, RATINGS, STATS & LOCALIZATION
+            // ---------------------------------------------------------------------
+            initAudio() {
+                try {
+                    this.synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    this.synth.volume.value = -10;
+                } catch (e) {}
             }
 
-            renderArcadeLevel(gameKey, levelIdx) {
-                const body = document.getElementById("arcade-body");
-                if (!body) return;
-                body.innerHTML = "";
-
-                if (gameKey === "connect") {
-                    const puzzles = [
-                        [
-                            { cat: "PRIMARY & SKY COLORS", words: ["AZURE", "COBALT", "INDIGO", "CYAN"] },
-                            { cat: "SOLAR SYSTEM", words: ["ORBIT", "COMET", "METEOR", "NEBULA"] },
-                            { cat: "CITRUS FRUITS", words: ["LEMON", "LIME", "ORANGE", "POMELO"] },
-                            { cat: "STRING INSTRUMENTS", words: ["VIOLIN", "CELLO", "GUITAR", "HARP"] }
-                        ],
-                        [
-                            { cat: "OCEAN FEATURES", words: ["REEF", "COVE", "TIDE", "ATOLL"] },
-                            { cat: "PRECIOUS GEMS", words: ["RUBY", "PEARL", "OPAL", "TOPAZ"] },
-                            { cat: "CHESS PIECES", words: ["ROOK", "BISHOP", "KNIGHT", "PAWN"] },
-                            { cat: "WEATHER PHENOMENA", words: ["FROST", "SLEET", "GALE", "DRIZZLE"] }
-                        ]
-                    ];
-                    const groups = puzzles[levelIdx % puzzles.length];
-                    const allWords = groups.flatMap(g => g.words).sort(() => Math.random() - 0.5);
-                    const selected = new Set();
-                    const solvedCats = [];
-
-                    const render = () => {
-                        body.innerHTML = `
-                            <div class="space-y-2 mb-3">
-                                ${solvedCats.map(g => `<div class="p-3 rounded-2xl bg-emerald-500 text-white text-center font-black text-xs"><div class="uppercase">${g.cat}</div><div class="font-bold opacity-90">${g.words.join(" • ")}</div></div>`).join("")}
-                            </div>
-                            <div class="grid grid-cols-4 gap-2">
-                                ${allWords.filter(w => !solvedCats.some(sc => sc.words.includes(w))).map(w => `
-                                    <button data-w="${w}" class="conn-tile btn-3d py-3 px-2 rounded-xl font-black text-xs sm:text-sm ${selected.has(w) ? "bg-sky-500 text-white" : "bg-white/85 text-slate-900"}">${w}</button>
-                                `).join("")}
-                            </div>
-                            <div class="mt-4 flex justify-center gap-2">
-                                <button id="conn-submit" class="btn-3d px-5 py-2 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">Submit Group (${selected.size}/4)</button>
-                            </div>
-                        `;
-                        body.querySelectorAll(".conn-tile").forEach(btn => {
-                            btn.addEventListener("click", () => {
-                                const w = btn.dataset.w;
-                                if (selected.has(w)) selected.delete(w);
-                                else if (selected.size < 4) selected.add(w);
-                                this.playTone("E4", "32n");
-                                render();
-                            });
-                        });
-                        body.querySelector("#conn-submit")?.addEventListener("click", () => {
-                            if (selected.size !== 4) return;
-                            const match = groups.find(g => g.words.every(w => selected.has(w)));
-                            if (match) {
-                                solvedCats.push(match);
-                                selected.clear();
-                                this.playTone("G5", "16n");
-                                if (solvedCats.length === 4) this.markArcadeLevelComplete("All 4 Categories Connected!");
-                                render();
-                            } else {
-                                this.playTone("C3", "16n");
-                                this.showToast("Not a matching group!");
-                                selected.clear();
-                                render();
-                            }
-                        });
-                    };
-                    render();
-                    return;
-                }
-
-                if (gameKey === "weaver") {
-                    const ladders = [
-                        { start: "COLD", end: "WARM" },
-                        { start: "HEAD", end: "TAIL" },
-                        { start: "STAR", end: "MOON" },
-                        { start: "SEED", end: "TREE" }
-                    ];
-                    const { start, end } = ladders[levelIdx % ladders.length];
-                    const chain = [start];
-
-                    const render = () => {
-                        body.innerHTML = `
-                            <div class="max-w-sm mx-auto text-center space-y-3">
-                                <div class="flex justify-between items-center text-xs font-black uppercase px-2">
-                                    <span>Start: ${start}</span>
-                                    <span>Target: ${end}</span>
-                                </div>
-                                <div class="space-y-1.5">
-                                    ${chain.map(w => `<div class="py-2 rounded-xl bg-white/80 text-slate-900 font-black tracking-widest">${w}</div>`).join("")}
-                                </div>
-                                <div class="flex gap-2">
-                                    <input id="weaver-input" maxlength="${start.length}" placeholder="Change 1 letter..." class="flex-1 px-3 py-2 rounded-xl bg-white/90 text-slate-900 font-black uppercase text-center outline-none">
-                                    <button id="weaver-btn" class="btn-3d px-4 py-2 rounded-xl bg-sky-500 text-white font-extrabold text-xs">Step</button>
-                                </div>
-                            </div>
-                        `;
-                        body.querySelector("#weaver-btn")?.addEventListener("click", async () => {
-                            const val = (body.querySelector("#weaver-input")?.value || "").trim().toUpperCase();
-                            const prev = chain[chain.length - 1];
-                            if (val.length !== prev.length) return;
-                            let diff = 0;
-                            for (let i = 0; i < prev.length; i++) if (val[i] !== prev[i]) diff++;
-                            if (diff !== 1) {
-                                this.playTone("C3", "16n");
-                                this.showToast("Change exactly 1 letter!");
-                                return;
-                            }
-                            const ok = await this.validateWordOnline(val);
-                            if (!ok) {
-                                this.playTone("C3", "16n");
-                                this.showToast("Not a valid word!");
-                                return;
-                            }
-                            chain.push(val);
-                            this.playTone("E5", "16n");
-                            if (val === end) this.markArcadeLevelComplete(`Wove ${start} → ${end}!`);
-                            render();
-                        });
-                    };
-                    render();
-                    return;
-                }
-
-                // Universal Interactive Word Forge for Spelling Bee, Squares, Combinations, CloseWord, Waffle, Phrazle, Word Search, Crosswordle, Strands
-                const presets = [
-                    { prompt: "Spell 3 valid words from the letters below", letters: ["S", "T", "A", "R", "E", "N", "L"], targetCount: 3 },
-                    { prompt: "Spell 3 valid words from the hive letters", letters: ["C", "L", "O", "U", "D", "S", "E"], targetCount: 3 },
-                    { prompt: "Forge 3 valid words using the tiles", letters: ["P", "L", "A", "N", "E", "T", "S"], targetCount: 3 }
-                ];
-                const cfg = presets[levelIdx % presets.length];
-                let current = "";
-                const found = new Set();
-
-                const render = () => {
-                    body.innerHTML = `
-                        <div class="max-w-md mx-auto text-center space-y-4">
-                            <div class="text-xs font-extrabold opacity-80">${cfg.prompt} (${found.size}/${cfg.targetCount})</div>
-                            <div class="h-12 rounded-2xl bg-white/85 text-slate-900 font-black text-2xl tracking-widest flex items-center justify-center shadow-inner">${current || "—"}</div>
-                            <div class="flex flex-wrap justify-center gap-2">
-                                ${cfg.letters.map(ch => `<button data-ch="${ch}" class="arc-key btn-3d w-11 h-11 rounded-xl bg-amber-400 text-slate-900 font-black text-lg">${ch}</button>`).join("")}
-                            </div>
-                            <div class="flex justify-center gap-2">
-                                <button id="arc-clear" class="btn-3d px-4 py-2 rounded-xl bg-white/80 text-slate-800 font-extrabold text-xs">Clear</button>
-                                <button id="arc-submit" class="btn-3d px-5 py-2 rounded-xl bg-emerald-500 text-white font-extrabold text-xs">Submit Word</button>
-                            </div>
-                            <div class="flex flex-wrap justify-center gap-1.5 pt-2">
-                                ${Array.from(found).map(w => `<span class="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-900 font-black text-xs">✓ ${w}</span>`).join("")}
-                            </div>
-                        </div>
-                    `;
-                    body.querySelectorAll(".arc-key").forEach(btn => {
-                        btn.addEventListener("click", () => {
-                            current += btn.dataset.ch;
-                            this.playTone("E4", "32n");
-                            render();
-                        });
-                    });
-                    body.querySelector("#arc-clear")?.addEventListener("click", () => {
-                        current = "";
-                        this.playTone("A3", "32n");
-                        render();
-                    });
-                    body.querySelector("#arc-submit")?.addEventListener("click", async () => {
-                        if (current.length < 3) {
-                            this.showToast("Word must be at least 3 letters");
-                            return;
-                        }
-                        if (found.has(current)) {
-                            this.showToast("Already found!");
-                            current = "";
-                            render();
-                            return;
-                        }
-                        const ok = await this.validateWordOnline(current);
-                        if (!ok) {
-                            this.playTone("C3", "16n");
-                            this.showToast("Not in global dictionary!");
-                            current = "";
-                            render();
-                            return;
-                        }
-                        found.add(current);
-                        current = "";
-                        this.playTone("G5", "16n");
-                        if (found.size >= cfg.targetCount) {
-                            this.markArcadeLevelComplete(`${ARCADE_META[gameKey]?.name || "Stage"} Level ${levelIdx + 1} Cleared!`);
-                        }
-                        render();
-                    });
-                };
-                render();
+            playTone(note, dur = "16n") {
+                if (!this.soundEnabled || !this.synth) return;
+                try {
+                    if (Tone.context.state !== "running") Tone.start();
+                    this.synth.triggerAttackRelease(note, dur);
+                } catch (e) {}
             }
 
-            // ---------------------------------------------------------------------
-            // TOAST NOTIFICATIONS & UI EVENT BINDINGS
-            // ---------------------------------------------------------------------
+            playWinFanfare() {
+                if (!this.soundEnabled || !this.synth) return;
+                try {
+                    if (Tone.context.state !== "running") Tone.start();
+                    const now = Tone.now();
+                    this.synth.triggerAttackRelease("C5", "16n", now);
+                    this.synth.triggerAttackRelease("E5", "16n", now + 0.09);
+                    this.synth.triggerAttackRelease("G5", "16n", now + 0.18);
+                    this.synth.triggerAttackRelease("C6", "8n", now + 0.27);
+                } catch (e) {}
+            }
+
             showToast(msg) {
                 const container = document.getElementById("toast-container");
                 if (!container) return;
                 const toast = document.createElement("div");
-                toast.className = "px-4 py-2 rounded-2xl bg-slate-900/90 text-white font-extrabold text-xs sm:text-sm shadow-xl border border-white/20 transition-opacity duration-300";
+                toast.className = "px-4 py-2 rounded-2xl bg-slate-900/90 text-white font-extrabold text-xs sm:text-sm shadow-xl transition-opacity duration-300";
                 toast.textContent = msg;
                 container.appendChild(toast);
                 setTimeout(() => {
                     toast.style.opacity = "0";
                     setTimeout(() => toast.remove(), 300);
                 }, 2200);
+            }
+
+            loadStats() {
+                try {
+                    return JSON.parse(localStorage.getItem("gammit_stats_v1")) || { played: 0, wins: 0, streak: 0, maxStreak: 0 };
+                } catch (e) {
+                    return { played: 0, wins: 0, streak: 0, maxStreak: 0 };
+                }
+            }
+
+            saveStats() {
+                try {
+                    localStorage.setItem("gammit_stats_v1", JSON.stringify(this.stats));
+                } catch (e) {}
+            }
+
+            loadRatings() {
+                try {
+                    return JSON.parse(localStorage.getItem("gammit_ratings_v1")) || {};
+                } catch (e) {
+                    return {};
+                }
+            }
+
+            getGameRating(key) {
+                const base = BASELINE_RATINGS[key] || { sum: 4.8 * 1200, count: 1200 };
+                const user = this.ratings[key] || { sum: 0, count: 0 };
+                const totalSum = base.sum + user.sum;
+                const totalCount = base.count + user.count;
+                return { avg: (totalSum / totalCount).toFixed(1), count: totalCount };
+            }
+
+            submitGameRating(key, stars) {
+                if (!this.ratings[key]) this.ratings[key] = { sum: 0, count: 0 };
+                this.ratings[key].sum += stars;
+                this.ratings[key].count += 1;
+                try {
+                    localStorage.setItem("gammit_ratings_v1", JSON.stringify(this.ratings));
+                } catch (e) {}
+                this.playTone("G5", "16n");
+                this.updateActiveGameRatingUI();
+                this.injectCollectionCardRatings();
+                this.showToast(`Thanks! Rated ${stars}★`);
+            }
+
+            updateActiveGameRatingUI() {
+                const key = this.activeArcadeGame || this.mode;
+                const r = this.getGameRating(key);
+                const topText = document.getElementById("active-rating-text");
+                if (topText) topText.textContent = `${r.avg} (${r.count.toLocaleString()})`;
+                const arcBadge = document.getElementById("arcade-rating-badge");
+                if (arcBadge) arcBadge.textContent = `⭐ ${r.avg}`;
+                const modalInfo = document.getElementById("modal-rating-info");
+                if (modalInfo) modalInfo.textContent = `Current Rating: ${r.avg} ★ (${r.count.toLocaleString()} votes)`;
+            }
+
+            injectCollectionCardRatings() {
+                document.querySelectorAll(".game-card").forEach(card => {
+                    const key = card.dataset.mode || card.dataset.arcade || card.dataset.ext;
+                    if (!key) return;
+                    const r = this.getGameRating(key);
+                    let badge = card.querySelector(".card-rating-pill");
+                    if (!badge) {
+                        badge = document.createElement("div");
+                        badge.className = "card-rating-pill text-[11px] font-extrabold text-amber-700 mt-1.5";
+                        const target = card.querySelector("p");
+                        if (target) target.insertAdjacentElement("afterend", badge);
+                    }
+                    badge.textContent = `⭐ ${r.avg} (${r.count.toLocaleString()})`;
+                });
+            }
+
+            applyLanguage(lang) {
+                this.lang = UI_TRANSLATIONS[lang] ? lang : "en";
+                const dict = UI_TRANSLATIONS[this.lang];
+                const sel = document.getElementById("lang-selector");
+                if (sel) sel.value = this.lang;
+                document.querySelectorAll("[data-i18n]").forEach(el => {
+                    const k = el.dataset.i18n;
+                    if (dict[k]) el.textContent = dict[k];
+                });
+            }
+
+            async syncGlobalDictionaries() {
+                try {
+                    const res = await fetch("https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt");
+                    if (!res.ok) return;
+                    const text = await res.text();
+                    const lines = text.split(/\r?\n/);
+                    for (const raw of lines) {
+                        const w = raw.trim().toUpperCase();
+                        if (w.length >= 4 && w.length <= 6 && /^[A-Z]+$/.test(w)) {
+                            this.dictionarySets[w.length].add(w);
+                        }
+                    }
+                    const status = document.getElementById("dict-status");
+                    if (status) {
+                        const total = this.dictionarySets[4].size + this.dictionarySets[5].size + this.dictionarySets[6].size;
+                        status.textContent = `Global Dictionary (${total.toLocaleString()} words)`;
+                    }
+                } catch (e) {}
             }
 
             bindUIEvents() {
@@ -2872,10 +2637,20 @@
                         closeAllModals();
                         return;
                     }
+                    if (e.ctrlKey || e.metaKey || e.altKey) return;
                     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) return;
+
                     const anyModalOpen = Array.from(document.querySelectorAll("[id^='modal-']")).some(m => !m.classList.contains("hidden"));
-                    const hubVisible = !document.getElementById("home-8d-hub")?.classList.contains("hidden");
-                    if (anyModalOpen || hubVisible || this.activeArcadeGame) return;
+                    if (anyModalOpen || this.activeArcadeGame) return;
+
+                    if (this.inHubView) {
+                        const kCheck = e.key.toUpperCase();
+                        if (/^[A-Z0-9+\-*/=]$/.test(kCheck)) {
+                            this.startNewRound();
+                        } else {
+                            return;
+                        }
+                    }
 
                     const k = e.key.toUpperCase();
                     if (k === "ENTER" || k === "BACKSPACE" || k === "ARROWLEFT" || k === "ARROWRIGHT" || /^[A-Z0-9+\-*/=]$/.test(k)) {
@@ -2886,18 +2661,52 @@
 
                 document.getElementById("btn-open-home")?.addEventListener("click", () => {
                     closeAllModals();
-                    this.showHomeHub();
-                    this.playWinFanfare();
-                    this.showToast("🌌 8D-3D Spatial View Activated");
+                    if (this.inHubView) {
+                        this.magicFxEnabled = !this.magicFxEnabled;
+                        document.body.classList.toggle("magic-warp-8d", this.magicFxEnabled);
+                        const lbl = document.getElementById("magic-fx-label");
+                        if (lbl) lbl.textContent = `8D Magic FX: ${this.magicFxEnabled ? "ON" : "OFF"}`;
+                        this.playWinFanfare();
+                        this.showToast(this.magicFxEnabled ? "🪄 8D Orbital Magic & Starlight ON!" : "✨ 8D Calm Spatial Mode");
+                    } else {
+                        this.showHomeHub();
+                        this.playWinFanfare();
+                        this.showToast("🌌 8D-3D Spatial View Activated");
+                    }
                 });
 
-                // Interactive 8D-3D Stage Parallax Tilt when 8D Hub is active
+                document.getElementById("btn-8d-magic-fx")?.addEventListener("click", () => {
+                    this.magicFxEnabled = !this.magicFxEnabled;
+                    document.body.classList.toggle("magic-warp-8d", this.magicFxEnabled);
+                    const lbl = document.getElementById("magic-fx-label");
+                    if (lbl) lbl.textContent = `8D Magic FX: ${this.magicFxEnabled ? "ON" : "OFF"}`;
+                    this.playWinFanfare();
+                    this.showToast(this.magicFxEnabled ? "🪄 8D Magic Sparkles & Orbital Float ON!" : "8D Magic FX Paused");
+                });
+
                 const hubEl = document.getElementById("home-8d-hub");
+                let lastSparkleTime = 0;
                 window.addEventListener("mousemove", (e) => {
-                    if (!hubEl || hubEl.classList.contains("hidden")) return;
+                    if (!this.inHubView || !hubEl || hubEl.classList.contains("hidden")) return;
                     const nx = (e.clientX / window.innerWidth) - 0.5;
                     const ny = (e.clientY / window.innerHeight) - 0.5;
                     hubEl.style.transform = `perspective(1600px) rotateX(${(-ny * 3.5).toFixed(2)}deg) rotateY(${(nx * 4.5).toFixed(2)}deg)`;
+
+                    if (this.magicFxEnabled && Date.now() - lastSparkleTime > 45) {
+                        lastSparkleTime = Date.now();
+                        const colors = ["#38bdf8", "#f59e0b", "#10b981", "#c084fc", "#ffffff"];
+                        const spark = document.createElement("div");
+                        const size = Math.floor(Math.random() * 6) + 5;
+                        spark.className = "magic-sparkle";
+                        spark.style.width = `${size}px`;
+                        spark.style.height = `${size}px`;
+                        spark.style.left = `${e.clientX - size / 2}px`;
+                        spark.style.top = `${e.clientY - size / 2}px`;
+                        spark.style.background = colors[Math.floor(Math.random() * colors.length)];
+                        spark.style.boxShadow = `0 0 10px ${spark.style.background}`;
+                        document.body.appendChild(spark);
+                        setTimeout(() => spark.remove(), 850);
+                    }
                 });
 
                 document.querySelectorAll(".card-8d").forEach(card => {
