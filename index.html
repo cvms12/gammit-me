@@ -486,7 +486,7 @@
     </div>
 
     <!-- ==================== MAIN GAME STAGE ==================== -->
-    <main class="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 flex flex-col items-center justify-center">
+    <main id="main-game-stage" tabindex="-1" class="relative z-10 flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 flex flex-col items-center justify-center outline-none">
         <!-- 8D-3D HD PANORAMIC HOME HUB (Shown on Initial Load) -->
         <section id="home-8d-hub" class="stage-8d w-full space-y-6 pb-6">
             <!-- Hero Banner -->
@@ -1922,6 +1922,8 @@
                 if (document.activeElement && document.activeElement.blur) {
                     document.activeElement.blur();
                 }
+                const stage = document.getElementById("main-game-stage");
+                if (stage) stage.focus({ preventScroll: true });
             }
 
             async validateWordOnline(word) {
@@ -2050,11 +2052,13 @@
                 const badgeSuffix = cfg.type === "word" ? `${this.wordLength}L` : cfg.type === "digits" ? `${this.digitLength}D` : "EQ";
                 document.getElementById("active-mode-badge").textContent = `${cfg.name} • ${badgeSuffix}`;
 
+                this.inHubView = false;
                 this.updateActiveGameRatingUI();
                 this.renderBoards();
                 this.buildKeyboard();
                 this.saveSessionState();
                 window.focus();
+                document.getElementById("main-game-stage")?.focus({ preventScroll: true });
             }
 
             async submitGuess() {
@@ -2538,6 +2542,80 @@
                 this.renderArcadeLevel(gameKey, this.arcadeLevelIdx);
             }
 
+            renderArcadeLevel(gameKey, levelIdx) {
+                const body = document.getElementById("arcade-body");
+                if (!body) return;
+
+                const unlockNextLevel = (msg = "Level Complete! Next Level unlocked.") => {
+                    if (this.arcadeLevelCompleted) return;
+                    this.arcadeLevelCompleted = true;
+                    this.arcadeLevelsMap[gameKey] = levelIdx + 1;
+                    this.saveSessionState();
+                    this.playWinFanfare();
+                    this.showToast(msg);
+                    const nextBtn = document.getElementById("btn-arcade-next");
+                    if (nextBtn) {
+                        nextBtn.disabled = false;
+                        nextBtn.textContent = "Next Level →";
+                        nextBtn.className = "btn-3d px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-extrabold text-xs cursor-pointer";
+                    }
+                };
+
+                const puzzles = [
+                    { word: "PLANET", hint: "Orbits a star in space", clue: "6-letter celestial body" },
+                    { word: "GARDEN", hint: "Place where flowers and plants grow", clue: "6-letter outdoor sanctuary" },
+                    { word: "BRIDGE", hint: "Connects two sides over water", clue: "6-letter architectural span" },
+                    { word: "SILVER", hint: "Precious shiny metallic element", clue: "6-letter precious metal" },
+                    { word: "ROCKET", hint: "Launches satellites into orbit", clue: "6-letter spacecraft" }
+                ];
+                const p = puzzles[levelIdx % puzzles.length];
+                const scrambled = p.word.split("").sort(() => Math.random() - 0.5).join(" • ");
+
+                body.innerHTML = `
+                    <div class="space-y-4">
+                        <div class="p-4 rounded-2xl bg-white/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div>
+                                <div class="text-xs font-extrabold uppercase tracking-wider opacity-75">Clue (${p.clue})</div>
+                                <div class="text-base font-black mt-0.5">${p.hint}</div>
+                            </div>
+                            <div class="px-3 py-1.5 rounded-xl bg-sky-500/20 font-mono font-black text-sm tracking-widest text-center">
+                                ${scrambled}
+                            </div>
+                        </div>
+                        <div class="flex gap-2">
+                            <input id="arcade-answer-input" type="text" maxlength="${p.word.length}" placeholder="Type ${p.word.length}-letter solution..." class="flex-1 px-4 py-3 rounded-2xl bg-white/85 text-slate-900 font-black uppercase tracking-widest outline-none border-2 border-sky-400/50 focus:border-sky-500" />
+                            <button id="btn-arcade-submit" class="btn-3d px-5 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 text-white font-black text-sm">Submit</button>
+                        </div>
+                        <div id="arcade-feedback" class="text-xs font-extrabold opacity-80">Solve the puzzle above to unlock Level ${levelIdx + 2}.</div>
+                    </div>
+                `;
+
+                const inputEl = document.getElementById("arcade-answer-input");
+                const feedbackEl = document.getElementById("arcade-feedback");
+                const checkAnswer = () => {
+                    const val = (inputEl?.value || "").trim().toUpperCase();
+                    if (val === p.word) {
+                        if (feedbackEl) {
+                            feedbackEl.textContent = `🎉 Solved! "${p.word}" is correct!`;
+                            feedbackEl.className = "text-sm font-black text-emerald-600";
+                        }
+                        unlockNextLevel();
+                    } else {
+                        this.playTone("C3", "16n");
+                        if (feedbackEl) {
+                            feedbackEl.textContent = `Not quite ("${val || "..."}"). Try unscrambling the letters!`;
+                            feedbackEl.className = "text-xs font-extrabold text-rose-600";
+                        }
+                    }
+                };
+
+                document.getElementById("btn-arcade-submit")?.addEventListener("click", checkAnswer);
+                inputEl?.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter") checkAnswer();
+                });
+                inputEl?.focus();
+            }
+
             // ---------------------------------------------------------------------
             // AUDIO, TOASTS, RATINGS, STATS & LOCALIZATION
             // ---------------------------------------------------------------------
@@ -2697,13 +2775,14 @@
                     });
                 });
 
-                document.querySelectorAll("[id^='modal-']").forEach(modal => {
-                    modal.addEventListener("click", (e) => {
-                        if (e.target === modal) modal.classList.add("hidden");
-                    });
+                window.addEventListener("pointerdown", (e) => {
+                    const tag = e.target ? e.target.tagName : "";
+                    if (tag !== "INPUT" && tag !== "SELECT" && tag !== "TEXTAREA") {
+                        window.focus();
+                    }
                 });
 
-                window.addEventListener("keydown", (e) => {
+                document.addEventListener("keydown", (e) => {
                     if (e.key === "Escape") {
                         closeAllModals();
                         return;
@@ -2715,7 +2794,8 @@
                     const anyModalOpen = Array.from(document.querySelectorAll("[id^='modal-']")).some(m => !m.classList.contains("hidden"));
                     if (anyModalOpen || this.activeArcadeGame) return;
 
-                    if (this.inHubView) {
+                    const hubVisible = !document.getElementById("home-8d-hub")?.classList.contains("hidden");
+                    if (this.inHubView || hubVisible) {
                         const kCheck = e.key.toUpperCase();
                         if (/^[A-Z0-9+\-*/=]$/.test(kCheck)) {
                             this.restoreActiveMultiBoardRound();
@@ -3084,6 +3164,7 @@
         window.addEventListener("load", () => {
             window.gammit = new GammitApp();
             window.focus();
+            document.getElementById("main-game-stage")?.focus({ preventScroll: true });
         });
     </script>
 </body>
