@@ -2779,10 +2779,11 @@
                     const tag = e.target ? e.target.tagName : "";
                     if (tag !== "INPUT" && tag !== "SELECT" && tag !== "TEXTAREA") {
                         window.focus();
+                        document.getElementById("main-game-stage")?.focus({ preventScroll: true });
                     }
-                });
+                }, true);
 
-                document.addEventListener("keydown", (e) => {
+                window.addEventListener("keydown", (e) => {
                     if (e.key === "Escape") {
                         closeAllModals();
                         return;
@@ -2796,7 +2797,7 @@
 
                     const hubVisible = !document.getElementById("home-8d-hub")?.classList.contains("hidden");
                     if (this.inHubView || hubVisible) {
-                        const kCheck = e.key.toUpperCase();
+                        const kCheck = (e.key || "").toUpperCase();
                         if (/^[A-Z0-9+\-*/=]$/.test(kCheck)) {
                             this.restoreActiveMultiBoardRound();
                         } else {
@@ -2804,12 +2805,16 @@
                         }
                     }
 
-                    const k = e.key.toUpperCase();
+                    let k = (e.key || "").toUpperCase();
+                    if (!k && e.code) {
+                        if (e.code.startsWith("Key")) k = e.code.slice(3);
+                        else if (e.code.startsWith("Digit")) k = e.code.slice(5);
+                    }
                     if (k === "ENTER" || k === "BACKSPACE" || k === "ARROWLEFT" || k === "ARROWRIGHT" || /^[A-Z0-9+\-*/=]$/.test(k)) {
                         e.preventDefault();
                         this.handleKeyInput(k);
                     }
-                });
+                }, true);
 
                 document.getElementById("btn-open-home")?.addEventListener("click", () => {
                     closeAllModals();
